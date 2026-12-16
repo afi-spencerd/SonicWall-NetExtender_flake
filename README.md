@@ -241,7 +241,7 @@ $ ./result/bin/netExtender status   # needs NEService running as root
 
 ```console
 $ nix develop        # patchelf, file, binutils, curl, gnutar, nixfmt, jj, ...
-$ nix flake check    # builds the package + evaluates the module
+$ nix flake check    # builds the package, evaluates the module, boots a VM test (needs KVM)
 $ nix fmt            # format with nixfmt (RFC 166)
 ```
 

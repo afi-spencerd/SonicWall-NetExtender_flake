@@ -160,6 +160,13 @@
               printf '%s' "$forced" > "$out"
             '';
 
+          # Boots a VM (needs KVM), so it is much slower than module-eval.
+          # Covers the /bin/bash link across nixpkgs' /bin -> usr/bin move;
+          # see the file for what each scenario rebuilds.
+          checks.bin-bash = pkgs.testers.runNixOSTest (
+            import ./nix/tests/bin-bash.nix { module = inputs.self.nixosModules.default; }
+          );
+
           devShells.default = pkgs.mkShell {
             name = "sonicwall-netextender-dev";
             packages = with pkgs; [
