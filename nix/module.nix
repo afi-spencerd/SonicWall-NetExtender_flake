@@ -1,5 +1,6 @@
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -9,6 +10,13 @@ let
   cfg = config.services.netextender;
 
   deviceUnit = "sys-subsystem-net-devices-${cfg.interface}.device";
+
+  # nixpkgs 27.05 turned /bin into a symlink to usr/bin, and added
+  # `environment.createBinSh` (which can switch that off) in the same change.
+  # Where /bin is that symlink, /bin/bash has to be created as /usr/bin/bash.
+  # Anywhere else /bin is a plain directory, so the link goes straight into it.
+  usrMergedBin = options.environment ? createBinSh && config.environment.createBinSh;
+  binBashPath = if usrMergedBin then "/usr/bin/bash" else "/bin/bash";
 
   resolvectl = lib.getExe' config.systemd.package "resolvectl";
 
@@ -336,9 +344,14 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Create a `/bin/bash` symlink. NEService references `/bin/bash`, which
-        does not exist on NixOS by default. Disable if you provide `/bin/bash`
-        by other means or hit a conflict.
+        Create a `/bin/bash` symlink. The vendored binaries hardcode
+        `/bin/bash`, which does not exist on NixOS by default: `nxcli` runs the
+        post-connection scripts an appliance pushes through it, and NEService
+        runs `uname -r` through it. Disable if you provide `/bin/bash` by
+        other means or hit a conflict.
+
+        On a nixpkgs where `/bin` is a symlink to `usr/bin`, the link is
+        created as `/usr/bin/bash`.
       '';
     };
 
@@ -610,7 +623,54 @@ in
       "L+ /usr/local/netextender - - - - ${cfg.package}/share/netextender"
       "d /etc/wireguard 0700 root root -"
     ]
-    ++ lib.optional cfg.createBinBash "L+ /bin/bash - - - - ${lib.getExe pkgs.bash}";
+    ++ lib.optional cfg.createBinBash "L+ ${binBashPath} - - - - ${lib.getExe pkgs.bash}";
+
+    # nixpkgs' `binsh` snippet migrates a plain /bin directory to the usr/bin
+    # symlink by swapping the old directory out to /.bin.tmp, removing `sh`
+    # from it and then calling `rmdir`. Anything else left in it fails that
+    # rmdir, and with it the whole activation. Before this module learned about
+    # the symlink, its tmpfiles rule put `bash` in exactly that directory. So
+    # run first and move the link to /usr/bin, where /bin/bash finds it the
+    # moment binsh swaps /bin over.
+    #
+    # This only covers scripted activation. nixos-init does the same migration
+    # itself, but logs a failed cleanup there instead of failing the boot.
+    system.activationScripts = lib.mkIf usrMergedBin {
+      netextender-bin-usrmerge = lib.stringAfter [ "stdio" ] ''
+        # Not migrated yet: move our link out of the directory binsh is about
+        # to swap away. Only a link into the store is ours to move.
+        if [ -d /bin ] && [ ! -L /bin ] && [ -L /bin/bash ]; then
+          case "$(readlink /bin/bash)" in
+            /nix/store/*/bin/bash)
+              mkdir -p -m 0755 /usr/bin
+              mv -fT /bin/bash /usr/bin/bash
+              ;;
+          esac
+        fi
+
+        # Half migrated: an earlier activation swapped /bin but could not
+        # rmdir the old directory, so every binsh run after it fails as well.
+        # Remove only what that sequence leaves in there: our `bash` link, the
+        # old `sh` link, and the `bin -> usr/bin` link each failed retry adds.
+        if [ -L /bin ] && [ -d /.bin.tmp ] && [ ! -L /.bin.tmp ]; then
+          for entry in bash sh; do
+            if [ -L "/.bin.tmp/$entry" ]; then
+              case "$(readlink "/.bin.tmp/$entry")" in
+                /nix/store/*) rm -f "/.bin.tmp/$entry" ;;
+              esac
+            fi
+          done
+          if [ -L /.bin.tmp/bin ] && [ "$(readlink /.bin.tmp/bin)" = usr/bin ]; then
+            rm -f /.bin.tmp/bin
+          fi
+          if ! rmdir /.bin.tmp 2>/dev/null; then
+            echo "netextender: /.bin.tmp still holds files this module did not put there;" \
+              "move them out and remove it, or the binsh activation snippet will fail" >&2
+          fi
+        fi
+      '';
+      binsh.deps = [ "netextender-bin-usrmerge" ];
+    };
 
     systemd.services.netextender-settings = {
       description = "Write the declared NetExtender client settings";

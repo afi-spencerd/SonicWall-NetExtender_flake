@@ -91,7 +91,7 @@ and `DTLSVPN` protocols. The GUI is launched from your desktop menu (or
 | `services.netextender.enable` | `false` | Enable the `NEService` daemon. |
 | `services.netextender.package` | `pkgs.callPackage ./nix/package.nix {}` | The NetExtender package to run. |
 | `services.netextender.resolvconfPackage` | `pkgs.openresolv` | Provider of `resolvconf`, used by the bundled `wg-quick` for VPN DNS. Set to `config.systemd.package` when using systemd-resolved. |
-| `services.netextender.createBinBash` | `true` | Create `/bin/bash` (referenced by `NEService`). |
+| `services.netextender.createBinBash` | `true` | Create `/bin/bash`, which the vendored binaries hardcode: `nxcli` runs the appliance's post-connection scripts with it. Created as `/usr/bin/bash` where `/bin` is a symlink to `usr/bin`. |
 | `services.netextender.interface` | `"snwl_ssltunnel"` | The tun interface NEService creates for the SSL-VPN tunnel. The helper units bind to its `.device` unit. |
 | `services.netextender.warnRouteCollisions` | `true` | Log a warning when a pushed route shadows a network this host is already on. Diagnostic only. |
 | `services.netextender.connections` | `{ }` | Declarative connection profiles, keyed by the name `nxcli connect <name>` takes. Authoritative — see below. |
