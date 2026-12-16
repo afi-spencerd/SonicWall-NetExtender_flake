@@ -445,6 +445,41 @@ appliance, which most people running a VPN client do not administer. If you
 need a route gone, delete it by hand or take it up with whoever runs the
 SonicWall.
 
+### Activation fails in `binsh` after a nixpkgs update
+
+nixpkgs 27.05 turns `/bin` from a directory into a symlink to `usr/bin`. Its
+`binsh` activation snippet does the move once. It swaps the old directory out
+to `/.bin.tmp`, deletes `sh` from it, and `rmdir`s it. Versions of this module
+before the fix put a `bash` link in that directory, so the `rmdir` failed:
+
+```
+rmdir: failed to remove '/.bin.tmp': Directory not empty
+Activation script snippet 'binsh' failed (1)
+```
+
+and every switch after that failed too, now at the step that replaces `/bin`:
+
+```
+mv: cannot overwrite non-directory '/bin' with directory '/.bin.tmp'
+Activation script snippet 'binsh' failed (1)
+```
+
+The module now moves its link to `/usr/bin/bash` before `binsh` runs, and on a
+host already stuck it clears its own entries out of `/.bin.tmp` and removes the
+directory. Switching to a configuration with the fixed module is enough in
+either case.
+
+It cannot do that when `/.bin.tmp` holds something it did not create. It then
+names `/.bin.tmp` in the activation output and leaves it alone. Look at what is
+in there, move anything you want to keep, remove the directory, and switch
+again:
+
+```console
+# ls -la /.bin.tmp
+# rm /.bin.tmp/bash /.bin.tmp/bin   # the links the failed switches left
+# rmdir /.bin.tmp
+```
+
 ## Notes & caveats
 
 - **`x86_64-linux` only** — SonicWall does not ship other Linux architectures.

@@ -86,6 +86,7 @@ So:
 - `nix/package.nix` — the `netextender` derivation (fetch + patch vendored
   binaries).
 - `nix/module.nix` — the `services.netextender` NixOS module.
+- `nix/tests/` — NixOS VM tests, wired into `checks` in `flake.nix`.
 - `README.md` — user-facing installation and usage docs.
 - `docs/macos.md` — why there is no darwin support, and where we looked for a
   macOS client (re-check before relying on it).
@@ -101,3 +102,11 @@ So:
 - The upstream tarball bundles WireGuard (`wg`, `wg-quick`, `wireguard-go`); the
   package keeps and patches those rather than substituting nixpkgs' copies, to
   match what NEService expects.
+- `nxcli`, the GUI and NEService each `exec` a hardcoded `/bin/bash` (`nxcli`
+  for the appliance's post-connection scripts, which may use bashisms, so
+  pointing them at `/bin/sh` is not equivalent). The module provides it with a
+  tmpfiles link. Where nixpkgs makes `/bin` a symlink to `usr/bin`, the link
+  must go in `/usr/bin`. Anything left in a plain `/bin` directory breaks
+  nixpkgs' one-time migration of it. `checks.bin-bash` covers this, but only
+  exercises the migration when the locked nixpkgs has it. Otherwise run it with
+  `--override-input nixpkgs github:NixOS/nixpkgs/<newer rev>`.
